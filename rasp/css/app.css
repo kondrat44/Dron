@@ -380,3 +380,7 @@ a.btn { text-decoration: none; }
 .when-at { display: flex; gap: 8px; margin: 4px 0 8px; }
 .when-at[hidden] { display: none; }
 .when-at .inp { flex: 1; min-width: 0; }
+.push-denied p { margin: 0 0 6px; }
+.push-denied ol { margin: 4px 0 6px; padding-left: 20px; }
+.push-denied li { margin: 3px 0; }
+.push-denied .actions { margin: 8px 0; flex-wrap: wrap; }

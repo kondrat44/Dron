@@ -727,7 +727,8 @@
       try {
         const perm = await Notification.requestPermission();
         if (perm !== "granted") {
-          toast(perm === "denied" ? "Уведомления запрещены. Разрешите их в настройках браузера." : "Уведомления не включены");
+          toast(perm === "denied" ? "Уведомления запрещены — как включить, написано внизу страницы" : "Уведомления не включены");
+          if (perm === "denied") hit("pusherr", Push.browser() + " · запрещены (denied)");
           return render();
         }
         const sub = await Push.sub();
@@ -769,11 +770,24 @@
     if (!S.who) return "";
     if (isIos() && !standalone()) return '<p class="push-line">Уведомления о заменах на iPhone: добавьте сайт на экран «Домой» и откройте оттуда.</p>';
     if (!Push.can()) return "";
-    if (Notification.permission === "denied") return '<p class="push-line">Уведомления о заменах запрещены в настройках браузера для этого сайта.</p>';
+    if (Notification.permission === "denied") return deniedHelp();
     const fail = !Push.on() && LS.json("rasp-push-fail", null);
     if (fail) return `<p class="push-line push-fail">Уведомления о заменах не включились. ${esc(fail.msg)} <button class="link" id="push-on">Попробовать ещё раз</button></p>`;
     if (Push.on()) return `<p class="push-line">Уведомления о заменах включены: ${esc(S.who.v)}. <button class="link" id="push-test">Проверить</button> · <button class="link" id="push-off">Выключить</button></p>`;
     return '<div class="foot-actions"><button class="btn blue" id="push-on">Уведомления о заменах</button></div>';
+  }
+  /* уведомления запрещены: пошагово, что делать, — для своего браузера */
+  function deniedHelp() {
+    const br = Push.browser(), android = /android/i.test(navigator.userAgent);
+    const url = location.origin + location.pathname;
+    const chromeLink = `intent://${url.replace(/^https?:\/\//, "")}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent("https://play.google.com/store/apps/details?id=com.android.chrome")};end`;
+    let steps;
+    if (android && br !== "Chrome")
+      steps = `<p>В браузере «${esc(br)}» на телефоне уведомления от сайтов часто не работают, даже если в его настройках всё включено. Проще всего — открыть сайт в <b>Google Chrome</b> и нажать там «Уведомления о заменах».</p><div class="actions"><a class="btn blue" href="${esc(chromeLink)}">Открыть в Chrome</a><button class="btn" id="push-copy">Скопировать адрес сайта</button></div>`;
+    else if (android)
+      steps = `<ol><li>Настройки телефона → Приложения → <b>Chrome</b> → Уведомления → <b>включить</b>.</li><li>В Chrome нажмите значок слева от адреса сайта → <b>Разрешения</b> (или «Настройки сайта») → Уведомления → <b>Разрешить</b>.</li><li>Обновите страницу и нажмите «Уведомления о заменах».</li></ol>`;
+    else steps = `<ol><li>Нажмите значок слева от адреса сайта (замочек или настройки).</li><li>Уведомления → <b>Разрешить</b>.</li><li>Обновите страницу и нажмите «Уведомления о заменах».</li></ol>`;
+    return `<div class="push-line push-fail push-denied"><p><b>Уведомления о заменах запрещены для этого сайта.</b></p>${steps}<p><button class="link" id="push-reload">Я разрешил(а) — обновить страницу</button></p></div>`;
   }
   function pushNote() {
     if (!S.who || !Push.can() || Push.on() || Notification.permission === "denied" || LS.get("rasp-push-hint") || LS.get("rasp-push-fail")) return "";
@@ -788,6 +802,17 @@
           Push.enable();
         };
     if ($("push-off")) $("push-off").onclick = () => Push.disable();
+    if ($("push-reload")) $("push-reload").onclick = () => location.reload();
+    if ($("push-copy"))
+      $("push-copy").onclick = async () => {
+        const url = location.origin + location.pathname;
+        try {
+          await navigator.clipboard.writeText(url);
+          toast("Адрес скопирован — вставьте его в адресную строку Chrome");
+        } catch {
+          toast("Адрес сайта: " + url);
+        }
+      };
     if ($("push-test"))
       $("push-test").onclick = async () => {
         try {
