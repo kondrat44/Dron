@@ -624,9 +624,27 @@
   function foot(w) {
     return `<footer class="foot">${w ? `<p>Расписание от ${esc(whenText(w.cur.publishedAt))}</p>` : ""}<div class="foot-actions"><button class="btn" id="refresh">Обновить</button>${
       S.who ? '<button class="btn" id="change-who">Сменить группу</button>' : ""
-    }</div>${pushFoot()}<button class="link" id="help-link">Инструкция для iPhone и Android</button><br>${
+    }</div>${pushFoot()}<button class="link" id="help-link">Инструкция для iPhone и Android</button><br><button class="link" id="pd-link">Персональные данные</button><br>${
       C.contact ? `<p class="report">Нашли ошибку или проблему? <a href="${esc(reportLink())}">Напишите: ${esc(C.contact)}</a></p>` : ""
     }<button class="link" id="admin-link">Вход для учебной части</button></footer>`;
+  }
+  /* «Персональные данные»: что сайт хранит и где; ссылка на политику техникума */
+  function privacySheet() {
+    const pol = C.privacy || C.orgSite || "";
+    const li = (b, t) => `<li><b>${b}</b> ${t}</li>`;
+    openSheet(
+      `<div class="sheet-head"><h2>Персональные данные</h2><button class="x-btn" id="sheet-x" aria-label="Закрыть">×</button></div><div class="pd">` +
+        `<p>Сайт показывает расписание ${esc(C.org || "техникума")}. Регистрации нет, имена, телефоны и почта студентов не собираются.</p><ul>` +
+        li("Расписание.", "Группы, предметы, кабинеты и преподаватели (фамилия и инициалы) — сведения о педагогическом составе техникум публикует по закону об образовании (ст. 29 273-ФЗ).") +
+        li("На вашем телефоне.", "Выбранная группа, преподаватель или кабинет и настройки сайта хранятся только в браузере этого устройства. Стереть — очистить данные сайта в браузере.") +
+        li("Счётчик заходов.", "Случайный номер устройства (без имени), тип устройства (iPhone, Android, компьютер) и открыт ли сайт со значка — чтобы считать посещаемость. Также используется Cloudflare Web Analytics, без cookie.") +
+        li("Уведомления о заменах.", "Если включить, на сервер уведомлений сохраняется технический адрес браузера для уведомлений и выбранная группа или преподаватель. Уведомления доставляют службы Google и Apple. Выключить — внизу страницы «Выключить», тогда подписка удаляется.") +
+        li("Письмо об ошибке.", "Открывает вашу почту; в письме — то, что вы напишете, группа и тип телефона.") +
+        `</ul><p>Обработка персональных данных — в соответствии с Политикой обработки персональных данных техникума.</p>${
+          pol ? `<div class="actions"><a class="btn blue" href="${esc(pol)}" target="_blank" rel="noopener">${C.privacy ? "Политика обработки персональных данных" : "Официальный сайт техникума"}</a></div>` : ""
+        }${C.contact ? `<p class="hint">Вопросы по сайту расписания: <a href="mailto:${esc(C.contact)}">${esc(C.contact)}</a></p>` : ""}</div>`,
+    );
+    $("sheet-x").onclick = closeSheet;
   }
   /* письмо с ошибкой: тема и подсказка, что написать; группа и версия — чтобы было понятно, где искать */
   function reportLink() {
@@ -645,6 +663,7 @@
     if ($("change-who")) $("change-who").onclick = () => picker();
     if ($("admin-link")) $("admin-link").onclick = () => admin();
     if ($("help-link")) $("help-link").onclick = () => help();
+    if ($("pd-link")) $("pd-link").onclick = privacySheet;
     bindPush();
   }
 

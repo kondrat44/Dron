@@ -435,3 +435,9 @@ a.btn { text-decoration: none; }
 .rg-h .rg-c { min-height: 0; background: transparent; flex-direction: column; }
 .rg-b { font-size: 0.78rem; font-weight: 600; color: var(--muted); margin: 10px 4px 4px; }
 .rg-b:first-of-type { margin-top: 4px; }
+
+/* «Персональные данные» */
+.pd p { margin: 0 0 10px; color: var(--ink2); }
+.pd ul { margin: 0 0 12px; padding-left: 18px; color: var(--ink2); }
+.pd li { margin: 0 0 8px; }
+.pd li b { color: var(--ink); }
