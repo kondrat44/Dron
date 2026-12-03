@@ -28,7 +28,10 @@
   const DAY_S = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const HUE = { 1: 211, 2: 145, 3: 28 };
-  const TYPE = { g: "Группа", t: "Преподаватель" };
+  const TYPE = { g: "Группа", t: "Преподаватель", r: "Кабинет" };
+  const ALLR = "*"; // «Все кабинеты»: где свободно, где занято
+  const allRooms = () => !!(S.who && S.who.type === "r" && S.who.v === ALLR);
+  const whoName = (w) => (w.type === "r" ? (w.v === ALLR ? "Все кабинеты" : "ауд. " + w.v) : w.v);
   const iso = (d) => d.toLocaleDateString("sv");
   const at = (s) => new Date(s + "T12:00:00");
   const dm = (s) => s.slice(8, 10) + "." + s.slice(5, 7);
@@ -50,7 +53,9 @@
     wi: 0, // выбранная неделя
     day: "", // выбранный день
     mode: LS.get("rasp-mode") === "week" ? "week" : "day",
-    who: ((w) => (w && TYPE[w.type] ? w : null))(LS.json("rasp-who", null)), // выбор «кабинет» больше не поддерживается
+    who: ((w) => (w && TYPE[w.type] ? w : null))(LS.json("rasp-who", null)),
+    rp: "all", // «Все кабинеты»: какая пара выбрана (all — весь день)
+    rb: "", // «Все кабинеты»: какой корпус ("" — все)
     lessons: new Map(), // id издания -> занятия
     userPicked: false,
   };
@@ -162,7 +167,7 @@
   const mine = (ls) => {
     const w = S.who;
     if (!w) return [];
-    return ls.filter((l) => (w.type === "g" ? l.groups.includes(w.v) : w.type === "t" ? l.teacher === w.v : l.room === w.v));
+    return ls.filter((l) => (w.type === "g" ? l.groups.includes(w.v) : w.type === "t" ? l.teacher === w.v : w.v === ALLR ? !!l.room : l.room === w.v));
   };
   function defaultDay() {
     const w = week();
@@ -183,7 +188,7 @@
   }
   /* изменения между прошлым и нынешним изданием недели, только для выбранной группы/преподавателя */
   function changes(w) {
-    if (!w || !w.prev || !S.who) return [];
+    if (!w || !w.prev || !S.who || allRooms()) return [];
     if (!mine(lessonsOf(w.prev)).length) return []; // у этой группы раньше на этой неделе ничего не было — это новое расписание, а не изменения
     const d = Pack.diff(lessonsOf(w.prev), lessonsOf(w.cur));
     const ids = new Set(mine(d.map((x) => x.l)).concat(mine(d.filter((x) => x.old).map((x) => x.old))));
@@ -213,7 +218,7 @@
   }
   /* «Сейчас и дальше»: что идёт сегодня и что следующее; обновляется раз в минуту вместе с экраном */
   function nowBar() {
-    if (!S.who) return "";
+    if (!S.who || allRooms()) return "";
     const today = iso(now());
     const w = S.weeks.find((x) => x.dates.includes(today));
     if (!w) return "";
@@ -262,7 +267,167 @@
     const b = e.target.closest(".room-link");
     if (b) roomSheet(b.dataset.room, b.dataset.bld);
   });
+  /* ---------- кабинеты ---------- */
+  /* пары этого дня по всему техникуму (номер → время) */
+  function dayPairs(all, date) {
+    const m = new Map();
+    for (const l of all) if (l.date === date && l.period) if (!m.has(l.period) || (!m.get(l.period)[0] && l.start)) m.set(l.period, [l.start || "", l.end || ""]);
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  }
+  const roomSort = (a, b) => a.localeCompare(b, "ru", { numeric: true });
+  /* кто в кабинете на паре: группы · преподаватель · предмет */
+  const occText = (ls) =>
+    ls
+      .map((l) => [l.groups.join(", ") + (l.sub ? ` (${l.sub} подгр.)` : ""), l.teacher, l.subject].filter(Boolean).join(" · "))
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .join("; ");
+  const pairLive = (date, tm) => {
+    if (iso(now()) !== date || !tm[0]) return null;
+    const t = hm(now());
+    return tm[0] <= t && t < tm[1] ? "now" : null;
+  };
+  /* один кабинет: каждая пара дня — занят (кем) или свободен */
+  function roomDayHtml(date, w) {
+    const all = lessonsOf(w.cur);
+    const ps = dayPairs(all, date);
+    const room = S.who.v;
+    const ls = all.filter((l) => l.date === date && l.room === room);
+    if (!ps.length) return '<div class="free"><b>Пар нет</b>В этот день занятий нет.</div>';
+    const at = new Map();
+    for (const l of ls) {
+      const k = l.period || 0;
+      if (!at.has(k)) at.set(k, []);
+      at.get(k).push(l);
+    }
+    const busyP = ps.filter(([p]) => at.has(p)).map(([p]) => p);
+    const freeP = ps.filter(([p]) => !at.has(p)).map(([p]) => p);
+    const sum = !busyP.length
+      ? '<div class="rsum ok"><b>Свободен весь день</b></div>'
+      : !freeP.length
+        ? `<div class="rsum busy"><b>Занят весь день</b> — все ${ps.length} ${ps.length < 5 ? "пары" : "пар"}</div>`
+        : `<div class="rsum"><span class="rk busy">Занят: ${busyP.join(", ")} пара</span><span class="rk ok">Свободен: ${freeP.join(", ")} пара</span></div>`;
+    const rows = ps
+      .map(([p, tm]) => {
+        const list = at.get(p);
+        const live = pairLive(date, tm);
+        const num = `<div class="num"><b>${p}</b><span>${esc(tm[0])}</span><span>${esc(tm[1])}</span></div>`;
+        if (!list) return `<div class="row rfree${live ? " now" : ""}">${num}<div class="body"><b>Свободен</b>${live ? '<div class="tags"><span class="tag live">Сейчас</span></div>' : ""}</div></div>`;
+        list.sort((a, b) => a.sub - b.sub);
+        return `<article class="row${live ? " now" : ""}" aria-label="${p} пара">${num}<div class="body">${list
+          .map((l, i) => lessonHtml(l, null, i === 0 && live ? { cls: "live", text: "Идёт сейчас · до " + tm[1] } : null))
+          .join("")}</div></article>`;
+      })
+      .join("");
+    return sum + rows;
+  }
+  /* шапка одного кабинета: номер, корпус, название; назад ко всем */
+  function roomHead(w) {
+    const l = lessonsOf(w.cur).find((x) => x.room === S.who.v);
+    const b = l && C.buildings && C.buildings[l.bld];
+    return `<div class="rhead"><button class="link" id="r-back">‹ Все кабинеты</button><div class="rh-main"><b>ауд. ${esc(S.who.v)}</b>${
+      l && l.roomName ? `<span>${esc(l.roomName)}</span>` : ""
+    }${b ? `<button class="room-link" data-room="${esc(S.who.v)}" data-bld="${esc(l.bld)}">${esc(b.name)} · ${esc(b.addr)}</button>` : ""}</div></div>`;
+  }
+  /* все кабинеты на день: таблица «кабинет × пара» или «кто свободен на N паре» */
+  function roomsDayHtml(date, w) {
+    const all = lessonsOf(w.cur);
+    const ps = dayPairs(all, date);
+    const info = new Map(); // кабинет → { bld, name }
+    for (const l of all) if (l.room && !info.has(l.room)) info.set(l.room, { bld: l.bld || "", name: l.roomName || "" });
+    const blds = [...new Set([...info.values()].map((x) => x.bld).filter(Boolean))].sort();
+    if (S.rb && !blds.includes(S.rb)) S.rb = "";
+    if (S.rp !== "all" && !ps.some(([p]) => p === S.rp)) S.rp = "all";
+    const rooms = [...info.keys()].filter((r) => !S.rb || info.get(r).bld === S.rb).sort((a, b) => (info.get(a).bld || "9").localeCompare(info.get(b).bld || "9") || roomSort(a, b));
+    const occ = new Map(); // кабинет → (пара → занятия)
+    for (const l of all)
+      if (l.date === date && l.room && l.period) {
+        if (!occ.has(l.room)) occ.set(l.room, new Map());
+        const m = occ.get(l.room);
+        if (!m.has(l.period)) m.set(l.period, []);
+        m.get(l.period).push(l);
+      }
+    const chip = (attr, v, on, text) => `<button class="rchip" ${attr}="${esc(String(v))}" aria-pressed="${on}">${text}</button>`;
+    const bs = C.buildings || {};
+    const ctrl =
+      `<div class="rctl"><div class="rchips" role="group" aria-label="Пара">${chip("data-rp", "all", S.rp === "all", "Весь день")}${ps
+        .map(([p, tm]) => chip("data-rp", p, S.rp === p, `${p} пара${pairLive(date, tm) ? " · сейчас" : ""}`))
+        .join("")}</div>` +
+      (blds.length > 1
+        ? `<div class="rchips" role="group" aria-label="Корпус">${chip("data-rb", "", !S.rb, "Все корпуса")}${blds.map((b) => chip("data-rb", b, S.rb === b, "Корпус " + esc(b))).join("")}</div>`
+        : "") +
+      "</div>";
+    if (!ps.length) return ctrl + '<div class="free"><b>Пар нет</b>В этот день занятий нет — все кабинеты свободны.</div>';
+    const open = (r, cls, inner) => `<button class="r-open ${cls}" data-room="${esc(r)}" title="${esc(info.get(r).name || "")}">${inner}</button>`;
+    if (S.rp !== "all") {
+      const p = S.rp,
+        tm = (ps.find((x) => x[0] === p) || [0, ["", ""]])[1];
+      const free = rooms.filter((r) => !(occ.get(r) && occ.get(r).has(p)));
+      const busy = rooms.filter((r) => occ.get(r) && occ.get(r).has(p));
+      return (
+        ctrl +
+        `<div class="rsum"><b>${p} пара${tm[0] ? ` · ${esc(tm[0])}–${esc(tm[1])}` : ""}</b><span class="rk ok">Свободно: ${free.length}</span><span class="rk busy">Занято: ${busy.length}</span></div>` +
+        `<h3 class="rh">Свободны</h3>${free.length ? `<div class="rfree-grid">${free.map((r) => open(r, "rf", esc(r))).join("")}</div>` : '<p class="hint">Свободных кабинетов на этой паре нет.</p>'}` +
+        `<h3 class="rh">Заняты</h3>${
+          busy.length ? `<div class="rbusy-list">${busy.map((r) => `<div class="rb-item">${open(r, "rb", esc(r))}<span>${esc(occText(occ.get(r).get(p)))}</span></div>`).join("")}</div>` : '<p class="hint">Все кабинеты свободны.</p>'
+        }`
+      );
+    }
+    const allFree = rooms.filter((r) => !occ.has(r)).length;
+    const allBusy = rooms.filter((r) => occ.has(r) && ps.every(([p]) => occ.get(r).has(p))).length;
+    let lastB = null;
+    const body = rooms
+      .map((r) => {
+        const m = occ.get(r) || new Map();
+        const st = !m.size ? '<small class="ok">свободен весь день</small>' : ps.every(([p]) => m.has(p)) ? '<small class="busy">занят весь день</small>' : "";
+        const head =
+          !S.rb && info.get(r).bld !== lastB
+            ? ((lastB = info.get(r).bld), `<div class="rg-b">${esc(bs[lastB] ? bs[lastB].name + " · " + bs[lastB].addr : lastB ? "Корпус " + lastB : "Другие")}</div>`)
+            : "";
+        return (
+          head +
+          `<div class="rg-row">${open(r, "rg-name", `<b>${esc(r)}</b>${st}`)}${ps
+            .map(([p, tm]) => {
+              const x = m.get(p);
+              const live = pairLive(date, tm) ? " now" : "";
+              return x
+                ? `<span class="rg-c busy${live}" title="${p} пара: ${esc(occText(x))}">${esc(x.map((l) => l.groups.join(", ")).filter((v, i, a) => a.indexOf(v) === i).join(", "))}</span>`
+                : `<span class="rg-c free${live}" title="${p} пара: свободен"></span>`;
+            })
+            .join("")}</div>`
+        );
+      })
+      .join("");
+    return (
+      ctrl +
+      `<div class="rsum"><b>Кабинетов: ${rooms.length}</b><span class="rk ok">Свободны весь день: ${allFree}</span><span class="rk busy">Заняты весь день: ${allBusy}</span></div>` +
+      `<div class="rgrid" style="--n:${ps.length}"><div class="rg-row rg-h"><span>Каб.</span>${ps
+        .map(([p, tm]) => `<span class="rg-c${pairLive(date, tm) ? " now" : ""}"><b>${p}</b><small>${esc(tm[0])}</small></span>`)
+        .join("")}</div>${body}</div><p class="hint">Зелёное — свободен, серое с номером группы — занят. Нажмите на кабинет, чтобы открыть его день. В списке — кабинеты из расписания этой недели.</p>`
+    );
+  }
+  $("app").addEventListener("click", (e) => {
+    const r = e.target.closest(".r-open");
+    if (r) {
+      S.who = { type: "r", v: r.dataset.room };
+      LS.set("rasp-who", JSON.stringify(S.who));
+      render();
+      window.scrollTo(0, 0);
+      return;
+    }
+    const b = e.target.closest("[data-rp],[data-rb]");
+    if (b && allRooms()) {
+      if (b.dataset.rp !== undefined) S.rp = b.dataset.rp === "all" ? "all" : Number(b.dataset.rp);
+      else S.rb = b.dataset.rb;
+      render();
+    }
+    if (e.target.closest("#r-back")) {
+      S.who = { type: "r", v: ALLR };
+      LS.set("rasp-who", JSON.stringify(S.who));
+      render();
+    }
+  });
   function dayHtml(date, w, ch) {
+    if (S.who.type === "r") return allRooms() ? roomsDayHtml(date, w) : roomDayHtml(date, w);
     const all = lessonsOf(w.cur);
     const ls = mine(all).filter((l) => l.date === date);
     const marks = new Map();
@@ -324,7 +489,7 @@
   let shownDay = ""; // какой день был на экране — для плавного сдвига при смене дня
   function render() {
     const app = $("app");
-    $("who-btn").textContent = S.who ? S.who.v : "Выбрать";
+    $("who-btn").textContent = S.who ? (allRooms() ? "Кабинеты" : whoName(S.who)) : "Выбрать";
     $("who-btn").title = S.who ? TYPE[S.who.type] + ": " + S.who.v + " — нажмите, чтобы сменить" : "Выбрать группу";
     if (!S.file || !S.weeks.length) {
       /* актуального расписания нет: старое не показываем, пишем, что новое ещё не добавили */
@@ -354,7 +519,7 @@
     const today = iso(now());
     const my = mine(lessonsOf(w.cur));
     const seenKey = "rasp-seen:" + S.who.type + ":" + S.who.v;
-    const fresh = w.prev && LS.get(seenKey) !== w.cur.id && mine(lessonsOf(w.prev)).length > 0; // учебная часть изменила расписание, а этот человек ещё не видел
+    const fresh = S.who.type !== "r" && w.prev && LS.get(seenKey) !== w.cur.id && mine(lessonsOf(w.prev)).length > 0; // учебная часть изменила расписание, а этот человек ещё не видел
     const shortNew = w.prev ? Pack.shortAdded(w.prev, w.cur) : []; // учебная часть отметила сокращённые дни
     const showBanner = fresh && (ch.length || shortNew.length);
     const showQuiet = fresh && !ch.length && !shortNew.length;
@@ -364,7 +529,7 @@
       if (x.type === "new") return `${esc(head)}<b>новая пара</b> — ${esc(brief(x.l))}`;
       return `${esc(head)}${esc(brief(x.l))} <s>было: ${esc(brief(x.old))}</s>`;
     };
-    const unknown = !lessonsOf(w.cur).some((l) => (S.who.type === "g" ? l.groups.includes(S.who.v) : S.who.type === "t" ? l.teacher === S.who.v : l.room === S.who.v));
+    const unknown = !my.length;
     app.innerHTML =
       (S.offline ? '<div class="note">Нет интернета — показано сохранённое расписание.</div>' : "") +
       installNote() +
@@ -378,7 +543,7 @@
             .join("")}</ul>${ch.length > 6 ? `<p class="hint">…и ещё ${ch.length - 6}. Изменённые пары отмечены в расписании.</p>` : ""}<div class="row-actions"><button class="btn" id="seen">Понятно</button></div></section>`
         : showQuiet
           ? `<section class="banner quiet" aria-label="Расписание изменилось"><h2>Расписание изменилось</h2><p>${
-              S.who.type === "g" ? "У группы " + esc(S.who.v) : "У преподавателя " + esc(S.who.v)
+              S.who.type === "g" ? "У группы " + esc(S.who.v) : S.who.type === "r" ? "В кабинете " + esc(S.who.v) : "У преподавателя " + esc(S.who.v)
             } на этой неделе ничего не поменялось.</p><div class="row-actions"><button class="btn" id="seen">Понятно</button></div></section>`
           : "") +
       nowBar() +
@@ -386,12 +551,13 @@
         S.weeks.length > 1 ? `<button class="nav-btn" id="wk-prev" aria-label="Прошлая неделя" ${S.wi === 0 ? "disabled" : ""}>‹</button>` : ""
       }<b>${esc(weekLabel(w))}</b>${
         S.weeks.length > 1 ? `<button class="nav-btn" id="wk-next" aria-label="Следующая неделя" ${S.wi === S.weeks.length - 1 ? "disabled" : ""}>›</button>` : ""
-      }</div><div class="seg" role="group" aria-label="Вид">${[
+      }</div>${allRooms() ? "" : `<div class="seg" role="group" aria-label="Вид">${[
         ["day", "День"],
         ["week", "Неделя"],
       ]
         .map(([m, t]) => `<button data-mode="${m}" aria-pressed="${S.mode === m}">${t}</button>`)
-        .join("")}</div></div>` +
+        .join("")}</div>`}</div>` +
+      (S.who.type === "r" && !allRooms() ? roomHead(w) : "") +
       `<nav class="days" aria-label="Дни недели">${days
         .map((d) => {
           const n = my.some((l) => l.date === d);
@@ -402,7 +568,7 @@
       (S.wi === 0 && w.week > S.target && now().getDay() !== 0 ? `<div class="note">Расписание на ${esc(weekLabel({ week: S.target }))} ещё не добавили. Показана следующая неделя.</div>` : "") +
       (unknown ? `<div class="note">В расписании этой недели нет: ${esc(TYPE[S.who.type].toLowerCase())} «${esc(S.who.v)}». Проверьте выбор — нажмите на название вверху.</div>` : "") +
       `<div id="list">${
-        S.mode === "day"
+        S.mode === "day" || allRooms()
           ? dayTitle(S.day, today) + dayHtml(S.day, w, ch)
           : days
               .filter((d) => my.some((l) => l.date === d) || ch.some((x) => x.l.date === d))
@@ -464,7 +630,7 @@
   }
   /* письмо с ошибкой: тема и подсказка, что написать; группа и версия — чтобы было понятно, где искать */
   function reportLink() {
-    const who = S.who ? `${TYPE[S.who.type]}: ${S.who.v}` : "не выбрана";
+    const who = S.who ? `${TYPE[S.who.type]}: ${whoName(S.who)}` : "не выбрана";
     const dev = /iphone|ipad/i.test(navigator.userAgent) ? "iPhone" : /android/i.test(navigator.userAgent) ? "Android" : "компьютер";
     const body = `Что не так:\n\n\n---\n${who}\nТелефон: ${dev}${standalone() ? " (со значка)" : ""}\nВерсия сайта: ${C.v}`;
     return `mailto:${C.contact}?subject=${encodeURIComponent("Расписание КузТАГиС: ошибка")}&body=${encodeURIComponent(body)}`;
@@ -551,17 +717,21 @@
     const lists = {
       g: [...new Set(all.flatMap((l) => l.groups))].sort(sortRu),
       t: [...new Set(all.map((l) => l.teacher).filter(Boolean))].sort(sortRu),
+      r: [ALLR, ...[...new Set(all.map((l) => l.room).filter(Boolean))].sort(sortRu)],
     };
     const recent = LS.json("rasp-recent", []).filter((x) => lists[x.type] && lists[x.type].includes(x.v));
-    const item = (t, v) => `<button class="pick${S.who && S.who.type === t && S.who.v === v ? " on" : ""}" data-t="${t}" data-v="${esc(v)}">${esc(v)}</button>`;
+    const item = (t, v) =>
+      `<button class="pick${S.who && S.who.type === t && S.who.v === v ? " on" : ""}${t === "r" && v === ALLR ? " pick-wide" : ""}" data-t="${t}" data-v="${esc(v)}">${
+        t === "r" && v === ALLR ? "<b>Все кабинеты</b><small>где свободно и где занято на каждой паре</small>" : esc(v)
+      }</button>`;
     openSheet(
       `<div class="sheet-head"><h2>Чьё расписание?</h2><button class="x-btn" id="sheet-x" aria-label="Закрыть">×</button></div><div class="seg" role="group">${Object.entries(TYPE)
         .map(([t, name]) => `<button data-type="${t}" aria-pressed="${t === type}">${name}</button>`)
         .join("")}</div><input class="inp" id="pick-q" type="search" inputmode="search" autocomplete="off" placeholder="${
-        type === "g" ? "Поиск: 23-БС" : "Поиск по фамилии"
+        type === "g" ? "Поиск: 23-БС" : type === "r" ? "Поиск: 3220" : "Поиск по фамилии"
       }" aria-label="Поиск">${
         recent.length ? `<p class="sub-h">Недавние</p><div class="pick-grid" id="pick-recent">${recent.map((x) => item(x.type, x.v)).join("")}</div><p class="sub-h">Все</p>` : ""
-      }<div class="${type === "g" ? "pick-grid" : "pick-list"}" id="pick-all">${lists[type].map((v) => item(type, v)).join("")}</div><p class="hint" id="pick-none" hidden>Ничего не найдено.</p>`,
+      }<div class="${type === "t" ? "pick-list" : "pick-grid"}" id="pick-all">${lists[type].map((v) => item(type, v)).join("")}</div><p class="hint" id="pick-none" hidden>Ничего не найдено.</p>`,
     );
     if ($("sheet-x"))
       $("sheet-x").onclick = () => {
@@ -587,7 +757,7 @@
           LS.set("rasp-who", JSON.stringify(S.who));
           LS.set("rasp-recent", JSON.stringify([S.who, ...LS.json("rasp-recent", []).filter((x) => !(x.type === S.who.type && x.v === S.who.v))].slice(0, 4)));
           S.userPicked = false;
-          if (Push.on()) Push.sync();
+          if (Push.on() && S.who.type !== "r") Push.sync();
           compute();
           closeSheet();
           render();
@@ -632,6 +802,7 @@
       name: "Просмотр",
       steps: [
         ["День или неделя", "Переключатель над днями. Дни листаются пальцем влево-вправо."],
+        ["Свободные кабинеты", "Нажмите на название вверху → «Кабинет» → «Все кабинеты»: таблица на день — зелёное свободно, серое занято (с номером группы). Можно выбрать одну пару или корпус и открыть любой кабинет."],
         ["Изменения в расписании", "Когда изменения вступят в силу, сверху появится жёлтая плашка, а изменённые пары отмечены «изменено», «новая» или «снята»."],
         ["Когда меняется расписание", "Срочные изменения видно сразу, и сразу приходит уведомление. Обычные изменения появляются вечером в 18:00 вместе с уведомлением."],
         ["Сокращённый день", "Перед праздником учебная часть может отметить сокращённый день: над парами будет «⏱ Сокращённый день», пары по 1 часу, как в субботу."],
@@ -767,7 +938,7 @@
     },
   };
   function pushFoot() {
-    if (!S.who) return "";
+    if (!S.who || S.who.type === "r") return "";
     if (isIos() && !standalone()) return '<p class="push-line">Уведомления о заменах на iPhone: добавьте сайт на экран «Домой» и откройте оттуда.</p>';
     if (!Push.can()) return "";
     if (Notification.permission === "denied") return deniedHelp();
@@ -790,7 +961,7 @@
     return `<div class="push-line push-fail push-denied"><p><b>Уведомления о заменах запрещены для этого сайта.</b></p>${steps}<p><button class="link" id="push-reload">Я разрешил(а) — обновить страницу</button></p></div>`;
   }
   function pushNote() {
-    if (!S.who || !Push.can() || Push.on() || Notification.permission === "denied" || LS.get("rasp-push-hint") || LS.get("rasp-push-fail")) return "";
+    if (!S.who || S.who.type === "r" || !Push.can() || Push.on() || Notification.permission === "denied" || LS.get("rasp-push-hint") || LS.get("rasp-push-fail")) return "";
     if (isIos() && !standalone()) return "";
     return `<div class="note install push-note"><p><b>Уведомления о заменах</b> — телефон сообщит, если у ${S.who.type === "g" ? "группы " : ""}${esc(S.who.v)} поменяются пары.</p><button class="btn blue" id="push-on2">Включить</button><button class="x-btn" id="push-x" aria-label="Скрыть">×</button></div>`;
   }
