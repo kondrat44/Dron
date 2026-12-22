@@ -35,7 +35,7 @@
       const a = (A[q.id] = A[q.id] || {});
       s.innerHTML = `<div class="st"></div><h2>${i + 1}. ${esc(q.t)}</h2>${q.d ? `<p>${esc(q.d)}</p>` : ""}` +
         (q.o ? `<div role="radiogroup" aria-label="${esc(q.t)}">` + q.o.map((o) => `<label class="opt"><input type="radio" name="${q.id}" value="${esc(o)}"${a.opt === o ? " checked" : ""}><span>${esc(o)}</span></label>`).join("") + "</div>" : "") +
-        `<label class="f" for="t-${q.id}">${q.o ? "Уточнение, если нужно" : "Ответ"}</label><textarea id="t-${q.id}">${esc(a.text)}</textarea><ul class="files"></ul><label class="btn">Прикрепить файл<input type="file" multiple></label>`;
+        `<label class="f" for="t-${q.id}">${q.o ? "Уточнение, если нужно" : "Ответ"}</label><textarea id="t-${q.id}">${esc(a.text)}</textarea><ul class="files"></ul><label class="btn">Прикрепить файл<input type="file" multiple></label><button class="clr" data-clr hidden>Убрать ответ</button>`;
       s.addEventListener("change", (e) => {
         if (e.target.type === "radio") a.opt = e.target.value;
         if (e.target.type === "file") {
@@ -48,7 +48,8 @@
         sentIds.delete(q.id); upd();
       });
       s.querySelector("textarea").addEventListener("input", (e) => { a.text = e.target.value; sentIds.delete(q.id); upd(); });
-      s.addEventListener("click", (e) => { const b = e.target.closest("[data-x]"); if (b) { files[q.id].splice(+b.dataset.x, 1); upd(); } });
+      s.addEventListener("click", (e) => { if (e.target.closest("[data-clr]")) { delete a.opt; a.text = ""; files[q.id] = []; sentIds.delete(q.id); LS.set("otvety-sent", JSON.stringify([...sentIds])); s.querySelectorAll("input[type=radio]").forEach((r) => (r.checked = false)); s.querySelector("textarea").value = ""; upd(); s.querySelector("textarea").focus({ preventScroll: true }); return; }
+        const b = e.target.closest("[data-x]"); if (b) { files[q.id].splice(+b.dataset.x, 1); upd(); } });
       $("#list").append(s);
     });
     $("#bar").hidden = false; upd();
@@ -58,6 +59,7 @@
     for (const q of Q.items) {
       const s = $("#q-" + q.id), ok = done(q) || sentIds.has(q.id), st = s.querySelector(".st"); n += ok;
       st.textContent = sentIds.has(q.id) ? "Отправлено" : ok ? "Ответ есть" : "Без ответа"; st.classList.toggle("ok", ok);
+      s.querySelector("[data-clr]").hidden = !ok;
       s.querySelector(".files").innerHTML = (files[q.id] || []).map((f, i) => `<li><span>${esc(f.name)}</span><button data-x="${i}" aria-label="Убрать ${esc(f.name)}">Убрать</button></li>`).join("");
     }
     $("#cnt").textContent = `Ответов: ${n} из ${Q.items.length}`;
