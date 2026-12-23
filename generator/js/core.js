@@ -15,10 +15,26 @@
     return (t) => { t = yo(t); const f = T.find(([k]) => t === k || t.startsWith(k + " ") || (k.includes(" ") && t.startsWith(k))); return f ? f[1] : {}; };
   }
 
+  /* ---------- правки учебной части поверх исходных данных ---------- */
+  /* ed: { grafik:{группа:[коды]}, assign:{id:{h1,h2,off,tr:[{to,from,till}]}}, add:[строки нагрузки] } */
+  function apply(B0, ed) {
+    ed = ed || {};
+    const B = { ...B0, groups: { ...B0.groups }, teachers: { ...B0.teachers } };
+    for (const [g, c] of Object.entries(ed.grafik || {})) if (B.groups[g]) B.groups[g] = { ...B.groups[g], grafik: c };
+    const E = ed.assign || {};
+    B.assign = B0.assign.map((a, id) => ({ ...a, id: "b" + id })).concat((ed.add || []).map((a) => ({ sub2: 0, kind: "THEORY", subject_full: a.subject, ...a })))
+      .map((a) => (E[a.id] ? { ...a, h1: E[a.id].h1 ?? a.h1, h2: E[a.id].h2 ?? a.h2, tr: E[a.id].tr, off: E[a.id].off } : a)).filter((a) => !a.off);
+    for (const a of B.assign) for (const t of [a.teacher, ...(a.tr || []).map((x) => x.to)]) if (!B.teachers[t]) B.teachers[t] = { rooms: [] };
+    return B;
+  }
+  /* кто ведёт предмет на этой неделе: последняя подходящая передача */
+  const who = (a, mon) => { let t = a.teacher; for (const x of a.tr || []) if (x.from <= mon && (!x.till || mon <= x.till)) t = x.to; return t; };
+  const isFirst = (g, mon) => { const y = +mon.slice(2, 4) - (+mon.slice(5, 7) < 8 ? 1 : 0); return +g.slice(0, 2) === y; };
+
   /* ---------- сколько пар нужно ---------- */
   function demand(B, mon) {
     const i = weekIndex(mon), sem = i < 19 ? 1 : 2, hk = sem === 1 ? "h1" : "h2", items = [], status = {}, log = [], by = {};
-    for (const a of B.assign) (by[a.group] = by[a.group] || []).push(a);
+    for (const a of B.assign) (by[a.group] = by[a.group] || []).push(a.tr ? { ...a, teacher: who(a, mon) } : a);
     for (const g of Object.keys(B.groups)) {
       const info = B.groups[g], A = by[g];
       if (!A) continue;
@@ -84,7 +100,8 @@
   /* ---------- расстановка ---------- */
   function solve(B, mon, opt, progress) {
     opt = opt || {};
-    const { items, status, log } = demand(B, mon), L = B.limits, lim = limits(L), away = opt.absent || {}, hol = new Set([...(L["праздники"] || []), ...(opt.holidays || [])]);
+    const { items, status, log } = demand(B, mon); for (const f of opt.fixed || []) items.push({ group: f.group, kind: "FIX", n: 1, len: f.len || 1, subject: f.subject, teachers: [f.teacher || "Вакансия"], sub: f.sub || 0, fix: f });
+    const L = B.limits, lim = limits(L), away = opt.absent || {}, hol = new Set([...(L["праздники"] || []), ...(opt.holidays || [])]);
     let seed = opt.seed || 7; const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     const ri = (n) => (rnd() * n) | 0;
     const dates = [0, 1, 2, 3, 4, 5].map((d) => iso(utc(mon) + d * DAY));
@@ -108,12 +125,14 @@
       const gl = ((L["группы"][it.group] || {})["макс_пара"]) || {}, r = room0(it.teachers[0]);
       const kor = r && B.rooms[r] ? B.rooms[r].korpus : B.groups[it.group].korpus;
       const ok = [], pen = [];
-      const len = it.kind === "UP" ? 3 : 1;
+      const len = it.kind === "UP" ? 3 : it.len || 1, F = it.fix;
       for (let d = 0; d < 6; d++) for (let p = 1; p + len - 1 <= P; p++) {
         if (hol.has(dates[d])) continue;
         let bad = false, c = 0;
+        if (F && ((F.day != null && F.day !== d) || (F.pair && F.pair !== p))) continue;
         for (let q = p; q < p + len; q++) {
-          if (q > (gl[SHORT[d]] || 9)) bad = true;
+          if (!F && q > (gl[SHORT[d]] || 9)) bad = true;
+          if (F && F.day != null && F.pair) continue; // место выбрано вручную
           for (const t of real) {
             const l = lim(t);
             if (gone(t, d) || (l["нет_дней"] || []).includes(SHORT[d]) || (l["только_дни"] && !l["только_дни"].includes(SHORT[d])) || q > ((l["макс_пара"] || {})[SHORT[d]] || 9)) bad = true;
@@ -127,10 +146,11 @@
       const cnt = it.kind === "UP" ? 6 : it.n, penBy = new Int32Array(30).fill(-1); ok.forEach((s, j) => (penBy[s] = pen[j]));
       for (let j = 0; j < cnt; j++) {
         if (!ok.length || (it.kind === "UP" && j >= new Set(ok.map((s) => (s / P) | 0)).size)) { missing.push([it, len]); continue; }
-        E.push({ it, x, g: G(it.group), m: it.sub === 1 ? 1 : it.sub === 2 ? 2 : 3, T: real.map(T), R: res, len, ok, pen: penBy, kor, up: it.kind === "UP", dbl: two.has(yo(it.teachers[0].split(" ")[0]) + "|" + it.group.toUpperCase()), nod: noTwo.some((t) => yo(it.teachers[0]).startsWith(t)), cap: Math.max(2, Math.ceil(it.n / 5)), sj: it.subject.trim().toLowerCase(), s: -1 });
+        E.push({ it, x, g: G(it.group), m: it.sub === 1 ? 1 : it.sub === 2 ? 2 : 3, T: real.map(T), R: res, len, ok, pen: penBy, kor, up: it.kind === "UP", fix: !!F, dbl: two.has(yo(it.teachers[0].split(" ")[0]) + "|" + it.group.toUpperCase()), nod: noTwo.some((t) => yo(it.teachers[0]).startsWith(t)), cap: F ? 9 : Math.max(2, Math.ceil(it.n / 5)), sj: it.subject.trim().toLowerCase(), s: -1 });
       }
     });
     const isUpG = groups.map(() => false); E.forEach((e) => e.up && (isUpG[e.g] = true));
+    const satOff = groups.map((g) => opt.satFree !== false && isFirst(g, mon)), one = opt.min2 === false ? 90 : 520;
     const first = teach.map((t) => !!lim(t)["с_первой"]);
     /* поток: один преподаватель, один предмет, две группы */
     const pairKey = new Map();
@@ -173,8 +193,8 @@
         prevK = k; prevP = p; c += p === 4 ? 14 : p === 3 ? 4 : p;
       }
       if (!n) return 0;
-      if (starts > 1) c += 160 * (starts - 1);
-      if (!isUpG[g]) { if (n === 1) c += 90; if (n > 4) c += 40; }
+      if (starts > 1) c += 230 * (starts - 1);
+      if (!isUpG[g]) { if (n > 4) c += 40; if (gs[b].concat(gs[b + 1], gs[b + 2], gs[b + 3], gs[b + 4]).some((e) => !e.fix)) { if (d === 5 && satOff[g]) c += 330 + 45 * n; else if (n === 1) c += one; } }
       c += half * 6;
       /* один предмет в день: не больше двух пар и подряд */
       for (let i = 0; i < sj.length; i += 2) {
@@ -209,8 +229,19 @@
       }
       const e = E[ri(E.length)], s = e.ok[ri(e.ok.length)]; if (s === e.s) continue;
       mv.length = old.length = 0; mv.push(e, s); const from = e.s;
-      const r = rnd();
-      if (r < 0.75 && e.len === 1) { // обмен с тем, что стоит на этом месте
+      const r = rnd(), fd = (from / P) | 0;
+      if (e.len === 1 && (it & 7) === 0 && !isUpG[e.g] && ((fd === 5 && satOff[e.g]) || (it & 63) === 0)) { // разгрузить день: все его пары разом в другие дни
+        const b = e.g * 30 + fd * P, all = new Set(); for (let p = 0; p < P; p++) for (const o of gs[b + p]) all.add(o); if (all.size > 4) continue;
+        mv.length = 0; const taken = {}; let ok = true;
+        for (const o of all) {
+          let bs = -1, bc = 1e9;
+          for (const q of o.ok) { const qd = (q / P) | 0; if (o.len > 1 || qd === fd || (qd === 5 && satOff[e.g]) || (taken[q] || 0) & o.m || gs[e.g * 30 + q].some((x) => x.m & o.m)) continue;
+            let n = 0; for (const t of o.T) n += ts[t * 30 + q].length; for (const [k, y] of o.R) n += y ? (rs[k * 30 + q].length > 1 ? 1 : 0) : rs[k * 30 + q].length; if (n) continue;
+            const p = q % P, bq = e.g * 30 + q, near = (p && (gs[bq - 1].length || taken[q - 1])) || (p < P - 1 && (gs[bq + 1].length || taken[q + 1])); const c = (near ? 0 : 200) + p * 8 + rnd() * 25; if (c < bc) { bc = c; bs = q; } }
+          if (bs < 0) { ok = false; break; } taken[bs] = (taken[bs] || 0) | o.m; mv.push(o, bs);
+        }
+        if (!ok || !mv.length) continue;
+      } else if (r < 0.75 && e.len === 1) { // обмен с тем, что стоит на этом месте
         const l = gs[e.g * 30 + s]; let ok = true;
         for (const o of l) if (o.m & e.m || r < 0.12) { if (o.len > 1 || o.pen[from] < 0) { ok = false; break; } mv.push(o, from); }
         if (!ok) continue;
@@ -244,10 +275,11 @@
     };
     const units = []; for (const e of E) if (!out.has(e)) for (let q = 0; q < e.len; q++) e.it.teachers.forEach((t, j) => units.push({ e, s: e.s + q, t, j }));
     const nOwn = (t) => { const n = ((B.teachers[t] || {}).rooms || []).length; return n || 99; };
+    for (const u of units) if (u.e.it.fix && u.e.it.fix.room) used.set(u.e.it.fix.room + "|" + u.s, u.t);
     units.sort((a, b) => nOwn(a.t) - nOwn(b.t) || a.s - b.s);
     for (const u of units) {
-      const it = u.e.it, r = place(u.t, u.s, B.groups[it.group].korpus, u.t === "Вакансия");
-      lessons.push({ group: it.group, day: (u.s / P) | 0, pair: (u.s % P) + 1, sub: it.kind === "SPLIT" ? u.j + 1 : it.sub || 0, subject: u.j ? it.subject2 : it.subject, teacher: u.t, room: r, label: r ? R[r].label || r : "", korpus: r ? R[r].korpus : B.groups[it.group].korpus });
+      const it = u.e.it, r = it.fix && it.fix.room ? it.fix.room : place(u.t, u.s, B.groups[it.group].korpus, u.t === "Вакансия");
+      lessons.push({ group: it.group, day: (u.s / P) | 0, pair: (u.s % P) + 1, sub: it.kind === "SPLIT" ? u.j + 1 : it.sub || 0, subject: u.j ? it.subject2 : it.subject, teacher: u.t, room: r, label: r ? R[r].label || r : "", korpus: r ? R[r].korpus : B.groups[it.group].korpus, ...(it.fix ? { fix: it.fix.id, type: it.fix.type } : {}) });
     }
     const M = new Map(); for (const [it, n] of missing) { const k = it.group + it.subject + it.sub, v = M.get(k) || { group: it.group, subject: it.subject, teachers: it.teachers, n: 0 }; v.n += n; M.set(k, v); }
     lessons.sort((a, b) => a.day - b.day || a.pair - b.pair || a.sub - b.sub);
@@ -271,9 +303,10 @@
     for (const v of Object.values(T)) if (v.length > 1) { if (new Set(v.map((l) => l.subject.toLowerCase() + l.room)).size > 1 || new Set(v.map((l) => l.group)).size < v.length) bad.push(`${v[0].teacher}: ${nm(v[0])}, сразу ${v.map((l) => l.group).join(" и ")}`); else streams++; }
     for (const v of Object.values(G)) if (v.length > 1 && !(v.length === 2 && v[0].sub && v[1].sub && v[0].sub !== v[1].sub)) bad.push(`${v[0].group}: ${nm(v[0])}, два занятия сразу`);
     for (const v of Object.values(R)) if (new Set(v.map((l) => l.teacher)).size > 1) bad.push(`Кабинет ${v[0].label}: ${nm(v[0])}, ${[...new Set(v.map((l) => l.teacher))].join(" и ")}`);
-    let windows = 0, moves = 0, single = 0;
-    for (const x of Object.values(D)) { const p = Object.keys(x).map(Number).sort(); windows += p[p.length - 1] - p[0] + 1 - p.length; if (p.length === 1) single++; for (let i = 1; i < p.length; i++) if (![...x[p[i]]].some((k) => x[p[i - 1]].has(k))) moves++; }
-    return { bad, wish: [...new Set(wish)], windows, moves, single, streams, noroom: w.lessons.filter((l) => !l.room).length };
+    let windows = 0, moves = 0, single = 0; const one = [];
+    const nofix = new Set(w.lessons.filter((l) => !l.fix).map((l) => l.group + "|" + l.day));
+    for (const [k, y] of Object.entries(D)) { const x = { ...y }; Object.defineProperty(x, "key", { value: k }); Object.defineProperty(x, "fix", { value: !nofix.has(k) }); const p = Object.keys(x).map(Number).sort(); windows += p[p.length - 1] - p[0] + 1 - p.length; if (p.length === 1 && !x.fix) { single++; one.push(x.key); } for (let i = 1; i < p.length; i++) if (![...x[p[i]]].some((k) => x[p[i - 1]].has(k))) moves++; }
+    return { bad, wish: [...new Set(wish)], windows, moves, single, one, streams, noroom: w.lessons.filter((l) => !l.room).length };
   }
-  root.Gen = { demand, solve, check, SHORT, weekIndex, iso, utc };
+  root.Gen = { apply, who, isFirst, STATUS, demand, solve, check, SHORT, weekIndex, iso, utc };
 })(typeof self !== "undefined" ? self : globalThis);

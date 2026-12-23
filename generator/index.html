@@ -11,9 +11,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Расписание" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <link rel="icon" href="icons/logo.svg?v=1" />
-    <link rel="apple-touch-icon" href="icons/apple-180.png?v=1" />
-    <link rel="stylesheet" href="css/app.css?v=1" />
+    <link rel="icon" href="icons/logo.svg?v=2" />
+    <link rel="apple-touch-icon" href="icons/apple-180.png?v=2" />
+    <link rel="stylesheet" href="css/app.css?v=2" />
     <script>
       try {
         /* тема: как выбрал человек кнопкой, иначе — как на телефоне (тёмный режим системы) */
@@ -37,7 +37,18 @@
       .abs .chips { grid-column: 1 / -1; margin: 0; } .chip.f { background: var(--fill); }
       .prog { text-align: center; padding: 40px 18px; background: var(--card); border-radius: 18px; box-shadow: var(--sh); }
       .prog b { display: block; font-family: var(--fd); font-size: 1.35rem; } .prog p { color: var(--muted); margin: 4px 0 18px; } .prog .nb-bar { height: 6px; }
-      @media (max-width: 460px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .modes.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tog { background: var(--fill); border-radius: 14px; margin: 10px 0; } .tog label { display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; } .tog label + label { border-top: 1px solid var(--line); }
+      .tog input, .lr input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); margin: 0; } .tog b, .tog small, .lr small { display: block; } .tog small, .lr small { color: var(--muted); font-size: 0.84rem; line-height: 1.35; font-weight: 400; }
+      .fld { display: block; margin: 12px 0 0; } .fld > span { display: block; color: var(--ink2); font-size: 0.86rem; margin: 0 2px 5px; } select.inp { appearance: auto; color: var(--ink); } .inp { color: var(--ink); }
+      .two-f { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; align-items: end; }
+      .bells { display: grid; grid-template-columns: 24px 1fr 1fr; gap: 8px; align-items: center; margin: 12px 0; } .bells b { text-align: center; }
+      .rows { margin: 6px 0; } .lr { display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding: 4px 0; } .lr > button:not(.link), .lr > div { flex: 1; min-width: 0; text-align: left; border: 0; background: none; font: inherit; color: inherit; padding: 8px 0; min-height: 44px; }
+      .bk { padding: 4px 0; } .actions.sticky { position: sticky; bottom: 0; background: var(--card); padding: 12px 0 4px; margin-bottom: 0; box-shadow: 0 40px 0 var(--card); }
+      .seg.wide { display: flex; } .seg.wide button { flex: 1; }
+      .per b, .per small { display: block; } .per:disabled { opacity: 1; background: none; border: 1px solid var(--line); color: var(--ink2); cursor: default; } .per.k-P { box-shadow: inset 4px 0 0 var(--accent); } .per.k-U { box-shadow: inset 4px 0 0 var(--green); }
+      #set-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+      @media (max-width: 460px) { .top-actions { gap: 6px; } .brand small { display: none; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     </style>
   </head>
   <body>
@@ -73,7 +84,7 @@
           }, 520);
         }
         sp.addEventListener("click", finish);
-        fetch("icons/logo.svg?v=1")
+        fetch("icons/logo.svg?v=2")
           .then(function (r) { return r.text(); })
           .then(function (t) {
             var box = document.getElementById("splash-logo");
@@ -88,11 +99,14 @@
     <header class="top">
       <div class="top-in">
         <a class="brand" href="./" aria-label="Генератор расписания КузТАГиС">
-          <img src="icons/logo.svg?v=1" alt="" width="36" height="36" />
+          <img src="icons/logo.svg?v=2" alt="" width="36" height="36" />
           <span><b>Генератор</b><small>Расписание КузТАГиС</small></span>
         </a>
         <div class="top-actions">
           <button class="who" id="who-btn" type="button" aria-haspopup="dialog">Выбрать</button>
+          <button class="icon-btn" id="set-btn" type="button" aria-label="Настройки" title="Настройки">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2.2" /><circle cx="9" cy="17" r="2.2" /></svg>
+          </button>
           <button class="icon-btn" id="theme-btn" type="button" aria-label="Сменить тему" title="Сменить тему">
             <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1Z" /></svg>
             <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></svg>
@@ -108,7 +122,8 @@
     </div>
     <div id="toast" class="toast" role="status" hidden></div>
     <noscript><p style="padding: 24px">Для просмотра расписания включите JavaScript.</p></noscript>
-    <script src="js/core.js?v=1"></script>
-    <script src="js/app.js?v=1"></script>
+    <script src="js/core.js?v=2"></script>
+    <script src="js/settings.js?v=2"></script>
+    <script src="js/app.js?v=2"></script>
   </body>
 </html>
